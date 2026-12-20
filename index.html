@@ -2,8 +2,10 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#04050a" />
 <title>Рыцарь в лабиринте замка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -12,14 +14,16 @@
     font-family: "Courier New", ui-monospace, Consolas, monospace;
     color: #e9e3cf;
     -webkit-user-select: none; user-select: none;
+    touch-action: manipulation;
   }
   #wrap {
     position: fixed; inset: 0;
     display: flex; align-items: center; justify-content: center;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background:
       radial-gradient(circle at 50% 45%, #0d1018 0%, #04050a 70%);
   }
-  #stage { position: relative; line-height: 0; }
+  #stage { position: relative; line-height: 0; max-width: 100vw; max-height: 100dvh; }
 
   #game {
     display: block;
@@ -36,6 +40,12 @@
     font-size: 12px; font-weight: 700; letter-spacing: 3px;
     color: #d8cfae; text-shadow: 0 1px 0 #000, 0 0 12px rgba(240,200,120,.25);
     opacity: .85;
+  }
+  #playerTag {
+    position: absolute; left: 10px; top: 28px;
+    font-size: 9px; letter-spacing: 1px; color: #8f8873;
+    text-shadow: 0 1px 0 #000; opacity: .9;
+    max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 
   #mapWrap {
@@ -66,19 +76,23 @@
   .overlay {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
-    background: rgba(3,4,8,.74);
+    background: rgba(3,4,8,.78);
     backdrop-filter: blur(1.5px);
     padding: 16px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .overlay.hidden { display: none; }
 
   .panel {
     text-align: center;
     padding: 20px 24px 18px;
-    background: linear-gradient(180deg, rgba(19,21,29,.94), rgba(9,10,14,.94));
+    background: linear-gradient(180deg, rgba(19,21,29,.96), rgba(9,10,14,.96));
     border: 1px solid #5d5433;
     box-shadow: 0 0 0 1px #0a0b0f, 0 0 34px rgba(0,0,0,.75), inset 0 0 0 1px rgba(240,199,90,.08);
-    max-width: 400px;
+    max-width: 420px;
+    width: min(420px, 100%);
+    margin: auto;
   }
   .panel h1 {
     margin: 0 0 6px;
@@ -105,43 +119,109 @@
   @keyframes pulse { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
 
   .panel .stats {
-    font-size: 11px; letter-spacing: 2px; color: #b6ae95; margin: 2px 0 14px;
+    font-size: 11px; letter-spacing: 2px; color: #b6ae95; margin: 2px 0 12px;
   }
   .panel .stats b { color: #f0d382; font-size: 15px; letter-spacing: 2px; }
 
   #winScreen .panel { border-color: #8a7434; }
 
+  .actions { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .btn {
+    appearance: none;
+    font: 700 10px/1.2 "Courier New", ui-monospace, monospace;
+    letter-spacing: 2px; color: #f0d382;
+    background: rgba(240,199,90,.08);
+    border: 1px solid #7a6830;
+    padding: 11px 16px; min-width: 220px;
+    cursor: pointer; pointer-events: auto;
+    box-shadow: inset 0 0 0 1px rgba(240,199,90,.08);
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  .btn:active { background: rgba(240,199,90,.2); color: #fff4c8; }
+  .btn.ghost { color: #c9c0a0; border-color: #5a5440; background: rgba(255,255,255,.03); min-width: 180px; }
+
+  .submitRow { display: flex; gap: 8px; justify-content: center; align-items: stretch; flex-wrap: wrap; margin: 0 0 10px; }
+  .nameInput {
+    width: min(260px, 100%); min-width: 0;
+    font: 700 11px/1 "Courier New", ui-monospace, monospace;
+    letter-spacing: 1px; color: #f0e6c0;
+    background: rgba(0,0,0,.35);
+    border: 1px solid #5a5440;
+    padding: 10px 10px; outline: none;
+    pointer-events: auto; -webkit-user-select: text; user-select: text;
+  }
+  .nameInput::placeholder { color: #7f7862; }
+  .nameInput:focus { border-color: #8a7434; }
+  .status {
+    min-height: 16px; margin: 0 0 10px;
+    font-size: 9px; letter-spacing: 1px; line-height: 1.5; color: #a79d7d;
+  }
+  .status.ok { color: #b9d88a; }
+  .status.err { color: #e8a08a; }
+
+  .board { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 10px; letter-spacing: 0.5px; }
+  .board th {
+    text-align: left; font-size: 8px; letter-spacing: 2px; color: #9a8e63;
+    padding: 6px 4px; border-bottom: 1px solid rgba(240,199,90,.2);
+  }
+  .board td {
+    padding: 8px 4px; color: #d8d0b4;
+    border-bottom: 1px solid rgba(255,255,255,.05);
+  }
+  .board td.rank { width: 34px; color: #f0d382; font-weight: 700; }
+  .board td.time { width: 72px; text-align: right; color: #f0d382; font-variant-numeric: tabular-nums; }
+  .board td.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 0; }
+  .board tr.me td { color: #fff4cf; background: rgba(240,199,90,.08); }
+  .board tr.me td.who::after { content: " (вы)"; color: #b9d88a; font-size: 8px; letter-spacing: 1px; }
+  .boardEmpty { font-size: 10px; line-height: 1.7; color: #9a9278; padding: 14px 0; }
+
   #dpad {
     display: none;
     position: absolute;
-    left: 50%; bottom: 18px; transform: translateX(-50%);
+    left: 50%;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
     grid-template-areas: ". u ." "l d r";
-    grid-template-columns: repeat(3, 46px);
-    grid-template-rows: repeat(2, 46px);
-    gap: 7px;
+    grid-template-columns: repeat(3, 58px);
+    grid-template-rows: repeat(2, 58px);
+    gap: 10px;
     pointer-events: none;
+    z-index: 5;
   }
   #dpad button {
     pointer-events: auto;
-    font: 700 15px/1 "Courier New", monospace;
+    font: 700 20px/1 "Courier New", monospace;
     color: #e9dfb8;
-    background: rgba(14,15,21,.74);
+    background: rgba(14,15,21,.78);
     border: 1px solid #6a5e36;
-    border-radius: 3px;
-    box-shadow: inset 0 0 0 1px rgba(240,199,90,.08);
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px rgba(240,199,90,.08), 0 6px 16px rgba(0,0,0,.35);
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
   }
-  #dpad button:active { background: rgba(240,199,90,.24); color: #fff4c8; }
+  #dpad button:active, #dpad button.pressed { background: rgba(240,199,90,.24); color: #fff4c8; transform: translateY(1px); }
   @media (pointer: coarse) {
     #dpad { display: grid; }
     #hint { display: none; }
   }
 
-  @media (max-width: 560px) {
-    #mapWrap { transform: scale(.7); transform-origin: top right; }
-    #hint { font-size: 8px; }
-    .panel h1 { font-size: 15px; }
+  @media (max-width: 700px) {
+    #mapWrap { transform: scale(.78); transform-origin: top right; right: 6px; top: 6px; }
+    .panel { padding: 16px 14px 14px; }
+    .panel h1 { font-size: 17px; letter-spacing: 2px; }
+    .panel .sub { font-size: 10px; line-height: 1.65; }
+    .btn { min-width: 100%; width: 100%; padding: 13px 14px; font-size: 11px; }
+    .btn.ghost { min-width: 100%; width: 100%; }
+    .submitRow { flex-direction: column; }
+    .nameInput { width: 100%; }
+  }
+  @media (max-width: 420px) {
+    #timer { font-size: 11px; left: 8px; top: 6px; }
+    #playerTag { left: 8px; top: 24px; font-size: 8px; max-width: 42%; }
+    #mapWrap { transform: scale(.64); }
+    #dpad { grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 54px); gap: 8px; bottom: max(10px, env(safe-area-inset-bottom)); }
+    .board td { padding: 7px 3px; font-size: 9px; }
+    .panel h1 span { font-size: 10px; letter-spacing: 3px; }
   }
 </style>
 </head>
@@ -151,6 +231,7 @@
     <canvas id="game" width="320" height="240"></canvas>
     <div id="ui">
       <div id="timer">00:00</div>
+      <div id="playerTag"></div>
       <div id="mapWrap">
         <div class="cap">КАРТА</div>
         <canvas id="minimap" width="84" height="164"></canvas>
@@ -172,7 +253,11 @@
             <span><b>WASD</b> / <b>стрелки</b> — движение</span>
             <span><b>M</b> — карта&nbsp;&nbsp;·&nbsp;&nbsp;<b>R</b> — новый лабиринт</span>
           </div>
-          <p class="go">НАЖМИТЕ ЛЮБУЮ КЛАВИШУ</p>
+          <div class="actions">
+            <button type="button" class="btn" id="startPlayBtn">НАЧАТЬ ИГРУ</button>
+            <button type="button" class="btn ghost" id="openBoardBtn">РЕЙТИНГ</button>
+          </div>
+          <p class="go" style="margin-top:12px;">ИЛИ НАЖМИТЕ ЛЮБУЮ КЛАВИШУ</p>
         </div>
       </div>
 
@@ -180,10 +265,26 @@
         <div class="panel">
           <h1>ВЫХОД НАЙДЕН<span>РЫЦАРЬ ВЫБРАЛСЯ ИЗ ТЬМЫ</span></h1>
           <p class="stats">ВРЕМЯ: <b id="winTime">00:00</b></p>
-          <div class="keys">
-            <span><b>R</b> — спуститься в новый лабиринт</span>
+          <div class="submitRow">
+            <input id="playerName" class="nameInput" type="text" maxlength="24" autocomplete="nickname" placeholder="Имя для рейтинга" />
+            <button type="button" class="btn" id="saveScoreBtn" style="min-width:150px;width:auto;">СОХРАНИТЬ</button>
           </div>
-          <p class="go" id="againBtn" style="pointer-events:auto;cursor:pointer;">НОВЫЙ ЛАБИРИНТ</p>
+          <p class="status" id="scoreStatus"></p>
+          <div class="actions">
+            <button type="button" class="btn ghost" id="winBoardBtn">РЕЙТИНГ</button>
+            <button type="button" class="btn" id="againBtn">НОВЫЙ ЛАБИРИНТ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay hidden" id="boardScreen">
+        <div class="panel">
+          <h1>РЕЙТИНГ<span>ЛУЧШЕЕ ВРЕМЯ ПРОХОЖДЕНИЯ</span></h1>
+          <div id="boardWrap"></div>
+          <p class="status" id="boardStatus"></p>
+          <div class="actions">
+            <button type="button" class="btn" id="boardCloseBtn">НАЗАД</button>
+          </div>
         </div>
       </div>
     </div>
@@ -215,14 +316,230 @@
 
   const stage = document.getElementById("stage");
   const timerEl = document.getElementById("timer");
+  const playerTagEl = document.getElementById("playerTag");
   const mapWrap = document.getElementById("mapWrap");
   const mini = document.getElementById("minimap");
   const mctx = mini.getContext("2d");
   const startScreen = document.getElementById("startScreen");
   const winScreen = document.getElementById("winScreen");
+  const boardScreen = document.getElementById("boardScreen");
   const winTimeEl = document.getElementById("winTime");
   const hintEl = document.getElementById("hint");
   const againBtn = document.getElementById("againBtn");
+  const startPlayBtn = document.getElementById("startPlayBtn");
+  const openBoardBtn = document.getElementById("openBoardBtn");
+  const winBoardBtn = document.getElementById("winBoardBtn");
+  const boardCloseBtn = document.getElementById("boardCloseBtn");
+  const saveScoreBtn = document.getElementById("saveScoreBtn");
+  const playerNameInput = document.getElementById("playerName");
+  const scoreStatusEl = document.getElementById("scoreStatus");
+  const boardWrap = document.getElementById("boardWrap");
+  const boardStatusEl = document.getElementById("boardStatus");
+
+  // ------------------------------------------------------------------
+  //  TELEGRAM / LEADERBOARD CONFIG
+  // ------------------------------------------------------------------
+  // Для облачного рейтинга укажите URL проекта и ПУБЛИЧНЫЙ anon key.
+  // ВАЖНО: не вставляйте secret/service key в клиентский код (он попадёт в GitHub и к игрокам).
+  // Без anon key игра работает, а рейтинг сохраняется локально на устройстве.
+  const SCORE_API = {
+    url: "https://4c31958309bba739493cacd487463773.supa.tatnet.cloud",
+    anonKey: "",  // ВСТАВЬТЕ СЮДА ПУБЛИЧНЫЙ anon key (не secret)
+    table: "tap_scores"
+  };
+
+  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  try {
+    if (tg) {
+      if (typeof tg.ready === "function") tg.ready();
+      if (typeof tg.expand === "function") tg.expand();
+    }
+  } catch (_) {}
+
+  const tgUser = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : null;
+  const playerProfile = {
+    telegramId: tgUser && tgUser.id ? Number(tgUser.id) : null,
+    name: ""
+  };
+
+  function defaultPlayerName() {
+    if (tgUser) {
+      const nick = (tgUser.username || "").trim();
+      if (nick) return nick.slice(0, 24);
+      const full = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ").trim();
+      if (full) return full.slice(0, 24);
+      return "Игрок " + tgUser.id;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem("maze_player_v1") || "null");
+      if (saved && saved.name) return String(saved.name).slice(0, 24);
+    } catch (_) {}
+    return "Рыцарь";
+  }
+
+  function localPlayerId() {
+    try {
+      let id = localStorage.getItem("maze_local_id_v1");
+      if (!id) {
+        id = "local_" + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem("maze_local_id_v1", id);
+      }
+      return id;
+    } catch (_) {
+      return "local_guest";
+    }
+  }
+
+  playerProfile.name = defaultPlayerName();
+  playerTagEl.textContent = playerProfile.telegramId ? ("TG #" + playerProfile.telegramId) : "Локальный игрок";
+  playerNameInput.value = playerProfile.name;
+
+  function apiEnabled() {
+    return /^https?:\/\//i.test(SCORE_API.url) && SCORE_API.anonKey.length > 20;
+  }
+
+  function scoreHeaders() {
+    return {
+      "apikey": SCORE_API.anonKey,
+      "Authorization": "Bearer " + SCORE_API.anonKey,
+      "Content-Type": "application/json"
+    };
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (ch) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[ch];
+    });
+  }
+
+  function setStatus(el, text, kind) {
+    el.textContent = text || "";
+    el.className = "status" + (kind ? " " + kind : "");
+  }
+
+  function localScores() {
+    try {
+      const arr = JSON.parse(localStorage.getItem("maze_scores_v1") || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+
+  function saveLocalScores(arr) {
+    try { localStorage.setItem("maze_scores_v1", JSON.stringify(arr.slice(0, 50))); } catch (_) {}
+  }
+
+  function upsertLocalScore(entry) {
+    const arr = localScores();
+    const id = String(entry.telegram_id);
+    const i = arr.findIndex(function (r) { return String(r.telegram_id) === id; });
+    if (i >= 0) {
+      if (Number(entry.score) < Number(arr[i].score)) {
+        arr[i].score = Number(entry.score);
+        arr[i].created_at = entry.created_at;
+      }
+      arr[i].name = entry.name;
+    } else {
+      arr.push(entry);
+    }
+    arr.sort(function (a, b) { return Number(a.score) - Number(b.score) || String(a.created_at).localeCompare(String(b.created_at)); });
+    saveLocalScores(arr);
+    return arr;
+  }
+
+  async function fetchLeaderboard(limit) {
+    if (!apiEnabled()) {
+      return { rows: localScores().slice(0, limit), local: true };
+    }
+    const url = SCORE_API.url.replace(/\/$/, "") + "/rest/v1/" + encodeURIComponent(SCORE_API.table)
+      + "?select=telegram_id,name,score,created_at&order=score.asc,created_at.asc&limit=" + limit;
+    const res = await fetch(url, { headers: scoreHeaders() });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const rows = await res.json();
+    return { rows: Array.isArray(rows) ? rows : [], local: false };
+  }
+
+  async function submitScore(name, scoreMs) {
+    const hasTg = playerProfile.telegramId != null;
+    const entry = {
+      telegram_id: hasTg ? playerProfile.telegramId : localPlayerId(),
+      name: name.slice(0, 24),
+      score: Math.max(1, Math.round(scoreMs)),
+      created_at: new Date().toISOString()
+    };
+    try { localStorage.setItem("maze_player_v1", JSON.stringify({ name: entry.name })); } catch (_) {}
+
+    // Always keep a local copy (best time only).
+    const localRows = upsertLocalScore(entry);
+    const localRank = localRows.findIndex(function (r) { return String(r.telegram_id) === String(entry.telegram_id); }) + 1;
+    const localBest = localRows[localRank - 1] ? Number(localRows[localRank - 1].score) : entry.score;
+
+    // Cloud rating is keyed by real Telegram ID (bigint in DB).
+    if (!apiEnabled() || !hasTg) {
+      return { ok: true, local: true, rank: localRank, score: localBest, noTg: !hasTg };
+    }
+
+    // Upsert by telegram_id (needs unique constraint on telegram_id).
+    // Server-side trigger (see SQL) should keep the best (smallest) score.
+    const base = SCORE_API.url.replace(/\/$/, "") + "/rest/v1/" + encodeURIComponent(SCORE_API.table);
+    const res = await fetch(base + "?on_conflict=telegram_id", {
+      method: "POST",
+      headers: Object.assign({}, scoreHeaders(), { "Prefer": "resolution=merge-duplicates,return=representation" }),
+      body: JSON.stringify({
+        telegram_id: entry.telegram_id,
+        name: entry.name,
+        score: entry.score
+      })
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(function () { return ""; });
+      throw new Error("HTTP " + res.status + (text ? ": " + text.slice(0, 120) : ""));
+    }
+    const data = await res.json().catch(function () { return []; });
+    const row = Array.isArray(data) && data[0] ? data[0] : entry;
+    return { ok: true, local: false, rank: null, score: Number(row.score), submitted: entry.score };
+  }
+
+  function renderLeaderboard(rows, sourceLocal) {
+    if (!rows.length) {
+      boardWrap.innerHTML = '<div class="boardEmpty">Пока нет результатов.<br>Пройдите лабиринт и сохраните время.</div>';
+      return;
+    }
+    const myId = playerProfile.telegramId != null ? String(playerProfile.telegramId) : localPlayerId();
+    let html = '<table class="board"><thead><tr><th>#</th><th>ИГРОК</th><th style="text-align:right">ВРЕМЯ</th></tr></thead><tbody>';
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const me = String(r.telegram_id) === myId;
+      const name = escHtml(String(r.name || "Игрок").slice(0, 24));
+      html += '<tr class="' + (me ? 'me' : '') + '">'
+        + '<td class="rank">' + (i + 1) + '</td>'
+        + '<td class="who">' + name + '</td>'
+        + '<td class="time">' + timeText(Number(r.score) / 1000) + '</td></tr>';
+    }
+    html += '</tbody></table>';
+    boardWrap.innerHTML = html;
+    if (sourceLocal) {
+      setStatus(boardStatusEl, "Показан локальный рейтинг на этом устройстве. Для общего рейтинга укажите Supabase URL и anon key в SCORE_API.", "");
+    } else {
+      setStatus(boardStatusEl, "Общий рейтинг игроков.", "ok");
+    }
+  }
+
+  async function openLeaderboard() {
+    boardScreen.classList.remove("hidden");
+    setStatus(boardStatusEl, "Загружаю рейтинг...", "");
+    boardWrap.innerHTML = "";
+    try {
+      const res = await fetchLeaderboard(20);
+      renderLeaderboard(res.rows, res.local);
+    } catch (err) {
+      renderLeaderboard(localScores().slice(0, 20), true);
+      setStatus(boardStatusEl, "Не удалось загрузить общий рейтинг. Показан локальный.", "err");
+    }
+  }
+
+  function closeLeaderboard() {
+    boardScreen.classList.add("hidden");
+  }
 
   const fog = document.createElement("canvas");
   fog.width = VW; fog.height = VH;
@@ -867,6 +1184,8 @@
     newGame((Math.random() * 0xffffffff) >>> 0);
     state.started = true;
     startScreen.classList.add("hidden");
+    boardScreen.classList.add("hidden");
+    winScreen.classList.add("hidden");
     hintEl.classList.remove("fade");
     hintFadeTimer = 10;
     keys.clear();
@@ -876,6 +1195,9 @@
     if (state.won) return;
     state.won = true;
     winTimeEl.textContent = timeText(state.elapsed);
+    setStatus(scoreStatusEl, playerProfile.telegramId ? "Результат привязан к вашему Telegram ID." : "Telegram не обнаружен: результат сохранится локально на устройстве.", "");
+    saveScoreBtn.disabled = false;
+    saveScoreBtn.textContent = "СОХРАНИТЬ";
     winScreen.classList.remove("hidden");
     keys.clear();
   }
@@ -894,9 +1216,13 @@
   };
 
   function onKeyDown(e) {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
     if (e.code === "KeyR") { e.preventDefault(); restart(); return; }
     if (e.code === "KeyM") { e.preventDefault(); toggleMap(); return; }
+    if (e.code === "Escape" && !boardScreen.classList.contains("hidden")) { e.preventDefault(); closeLeaderboard(); return; }
     if (e.code === "Space" || e.code.indexOf("Arrow") === 0) e.preventDefault();
+    if (!boardScreen.classList.contains("hidden")) return;
     if (!state.started) beginGame();
     if (MOVE_KEYS[e.code]) keys.add(e.code);
   }
@@ -908,12 +1234,39 @@
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", function () { keys.clear(); });
-  stage.addEventListener("pointerdown", function () {
-    if (!state.won) beginGame();
+  stage.addEventListener("pointerdown", function (e) {
+    if (e.target && e.target.closest && e.target.closest("button, input, .panel, #dpad")) return;
+    if (!state.won && boardScreen.classList.contains("hidden")) beginGame();
   });
-  againBtn.addEventListener("pointerdown", function (e) {
+  startPlayBtn.addEventListener("click", function (e) { e.stopPropagation(); beginGame(); });
+  openBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); openLeaderboard(); });
+  winBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); openLeaderboard(); });
+  boardCloseBtn.addEventListener("click", function (e) { e.stopPropagation(); closeLeaderboard(); });
+  againBtn.addEventListener("click", function (e) { e.stopPropagation(); restart(); });
+
+  saveScoreBtn.addEventListener("click", async function (e) {
     e.stopPropagation();
-    restart();
+    const name = (playerNameInput.value || "").trim().slice(0, 24) || "Рыцарь";
+    playerProfile.name = name;
+    playerNameInput.value = name;
+    saveScoreBtn.disabled = true;
+    saveScoreBtn.textContent = "...";
+    setStatus(scoreStatusEl, "Сохраняю результат...", "");
+    try {
+      const res = await submitScore(name, Math.round(state.elapsed * 1000));
+      if (res.local) {
+        const why = res.noTg ? "Telegram ID не найден, поэтому " : "";
+        setStatus(scoreStatusEl, why + "сохранено локально. Лучшее время: " + timeText(res.score / 1000) + " (место " + res.rank + ").", "ok");
+      } else {
+        const note = res.score < res.submitted ? " Ваш рекорд остался: " + timeText(res.score / 1000) + "." : " Новый рекорд!";
+        setStatus(scoreStatusEl, "Результат отправлен в общий рейтинг." + note, "ok");
+      }
+    } catch (err) {
+      setStatus(scoreStatusEl, "Не удалось отправить в облако. Результат сохранён локально.", "err");
+    } finally {
+      saveScoreBtn.disabled = false;
+      saveScoreBtn.textContent = "СОХРАНИТЬ";
+    }
   });
 
   // touch controls (shown on coarse-pointer devices)
@@ -923,10 +1276,13 @@
       e.preventDefault();
       beginGame();
       keys.add(code);
+      btn.classList.add("pressed");
+      if (btn.setPointerCapture) btn.setPointerCapture(e.pointerId);
     };
     const release = function (e) {
       e.preventDefault();
       keys.delete(code);
+      btn.classList.remove("pressed");
     };
     btn.addEventListener("pointerdown", press);
     btn.addEventListener("pointerup", release);
