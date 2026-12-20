@@ -178,9 +178,8 @@
   #dpad {
     display: none;
     position: absolute;
-    left: 50%;
+    left: max(14px, env(safe-area-inset-left));
     bottom: max(14px, env(safe-area-inset-bottom));
-    transform: translateX(-50%);
     grid-template-areas: ". u ." "l d r";
     grid-template-columns: repeat(3, 58px);
     grid-template-rows: repeat(2, 58px);
@@ -200,8 +199,29 @@
     -webkit-tap-highlight-color: transparent;
   }
   #dpad button:active, #dpad button.pressed { background: rgba(240,199,90,.24); color: #fff4c8; transform: translateY(1px); }
+
+  #menuBtn {
+    display: none;
+    position: absolute;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 56px; height: 56px;
+    padding: 0;
+    font: 700 22px/1 "Courier New", monospace;
+    color: #e9dfb8;
+    background: rgba(14,15,21,.78);
+    border: 1px solid #6a5e36;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px rgba(240,199,90,.08), 0 6px 16px rgba(0,0,0,.35);
+    pointer-events: auto;
+    z-index: 6;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #menuBtn:active { background: rgba(240,199,90,.24); color: #fff4c8; transform: translateY(1px); }
   @media (pointer: coarse) {
     #dpad { display: grid; }
+    #menuBtn { display: flex; align-items: center; justify-content: center; }
     #hint { display: none; }
   }
 
@@ -219,7 +239,8 @@
     #timer { font-size: 11px; left: 8px; top: 6px; }
     #playerTag { left: 8px; top: 24px; font-size: 8px; max-width: 42%; }
     #mapWrap { transform: scale(.64); }
-    #dpad { grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 54px); gap: 8px; bottom: max(10px, env(safe-area-inset-bottom)); }
+    #dpad { grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 54px); gap: 8px; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); }
+    #menuBtn { width: 52px; height: 52px; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); font-size: 20px; }
     .board td { padding: 7px 3px; font-size: 9px; }
     .panel h1 span { font-size: 10px; letter-spacing: 3px; }
   }
@@ -244,6 +265,7 @@
         <button type="button" data-code="ArrowDown" style="grid-area:d">▼</button>
         <button type="button" data-code="ArrowRight" style="grid-area:r">▶</button>
       </div>
+      <button type="button" id="menuBtn" aria-label="Меню">☰</button>
 
       <div class="overlay" id="startScreen">
         <div class="panel">
@@ -287,6 +309,17 @@
           </div>
         </div>
       </div>
+
+      <div class="overlay hidden" id="pauseScreen">
+        <div class="panel">
+          <h1>МЕНЮ<span>ПАУЗА</span></h1>
+          <div class="actions">
+            <button type="button" class="btn" id="resumeBtn">ПРОДОЛЖИТЬ</button>
+            <button type="button" class="btn ghost" id="pauseBoardBtn">РЕЙТИНГ</button>
+            <button type="button" class="btn ghost" id="pauseRestartBtn">НОВЫЙ ЛАБИРИНТ</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -323,6 +356,7 @@
   const startScreen = document.getElementById("startScreen");
   const winScreen = document.getElementById("winScreen");
   const boardScreen = document.getElementById("boardScreen");
+  const pauseScreen = document.getElementById("pauseScreen");
   const winTimeEl = document.getElementById("winTime");
   const hintEl = document.getElementById("hint");
   const againBtn = document.getElementById("againBtn");
@@ -335,6 +369,10 @@
   const scoreStatusEl = document.getElementById("scoreStatus");
   const boardWrap = document.getElementById("boardWrap");
   const boardStatusEl = document.getElementById("boardStatus");
+  const menuBtn = document.getElementById("menuBtn");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseBoardBtn = document.getElementById("pauseBoardBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
 
   // ------------------------------------------------------------------
   //  TELEGRAM / LEADERBOARD CONFIG
@@ -537,8 +575,17 @@
     }
   }
 
+  let boardReturnToPause = false;
+
   function closeLeaderboard() {
     boardScreen.classList.add("hidden");
+    if (boardReturnToPause && !state.won) {
+      boardReturnToPause = false;
+      pauseScreen.classList.remove("hidden");
+      state.paused = true;
+    } else {
+      boardReturnToPause = false;
+    }
   }
 
   const fog = document.createElement("canvas");
@@ -969,7 +1016,7 @@
   //  PLAYER / STATE
   // ------------------------------------------------------------------
   const player = { x: 24, y: 24, dir: "down", moving: false, animT: 0, frame: 0 };
-  const state = { started: false, won: false, elapsed: 0, mapVisible: true };
+  const state = { started: false, won: false, paused: false, elapsed: 0, mapVisible: true };
   const keys = new Set();
   const puffs = [];
   const motes = [];
@@ -1018,7 +1065,7 @@
   }
 
   function updatePlayer(dt) {
-    if (!state.started || state.won) { player.moving = false; return; }
+    if (!state.started || state.won || state.paused) { player.moving = false; return; }
 
     const inp = axisInput();
     const mx = inp.mx, my = inp.my;
@@ -1176,29 +1223,49 @@
   function beginGame() {
     if (state.started) return;
     state.started = true;
+    state.paused = false;
     startScreen.classList.add("hidden");
+    pauseScreen.classList.add("hidden");
     hintFadeTimer = 10;
   }
 
   function restart() {
     newGame((Math.random() * 0xffffffff) >>> 0);
     state.started = true;
+    state.paused = false;
     startScreen.classList.add("hidden");
     boardScreen.classList.add("hidden");
     winScreen.classList.add("hidden");
+    pauseScreen.classList.add("hidden");
     hintEl.classList.remove("fade");
     hintFadeTimer = 10;
     keys.clear();
   }
 
+  function openPauseMenu() {
+    if (state.won || !startScreen.classList.contains("hidden")) return;
+    if (!boardScreen.classList.contains("hidden")) return;
+    state.paused = true;
+    keys.clear();
+    pauseScreen.classList.remove("hidden");
+  }
+
+  function closePauseMenu() {
+    pauseScreen.classList.add("hidden");
+    state.paused = false;
+    if (!state.started && !state.won) beginGame();
+  }
+
   function winGame() {
     if (state.won) return;
     state.won = true;
+    state.paused = false;
     winTimeEl.textContent = timeText(state.elapsed);
     setStatus(scoreStatusEl, playerProfile.telegramId ? "Результат привязан к вашему Telegram ID." : "Telegram не обнаружен: результат сохранится локально на устройстве.", "");
     saveScoreBtn.disabled = false;
     saveScoreBtn.textContent = "СОХРАНИТЬ";
     winScreen.classList.remove("hidden");
+    pauseScreen.classList.add("hidden");
     keys.clear();
   }
 
@@ -1218,11 +1285,17 @@
   function onKeyDown(e) {
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+    if (e.code === "Escape") {
+      e.preventDefault();
+      if (!boardScreen.classList.contains("hidden")) { closeLeaderboard(); return; }
+      if (!pauseScreen.classList.contains("hidden")) { closePauseMenu(); return; }
+      openPauseMenu();
+      return;
+    }
     if (e.code === "KeyR") { e.preventDefault(); restart(); return; }
     if (e.code === "KeyM") { e.preventDefault(); toggleMap(); return; }
-    if (e.code === "Escape" && !boardScreen.classList.contains("hidden")) { e.preventDefault(); closeLeaderboard(); return; }
     if (e.code === "Space" || e.code.indexOf("Arrow") === 0) e.preventDefault();
-    if (!boardScreen.classList.contains("hidden")) return;
+    if (!boardScreen.classList.contains("hidden") || !pauseScreen.classList.contains("hidden")) return;
     if (!state.started) beginGame();
     if (MOVE_KEYS[e.code]) keys.add(e.code);
   }
@@ -1235,14 +1308,23 @@
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", function () { keys.clear(); });
   stage.addEventListener("pointerdown", function (e) {
-    if (e.target && e.target.closest && e.target.closest("button, input, .panel, #dpad")) return;
-    if (!state.won && boardScreen.classList.contains("hidden")) beginGame();
+    if (e.target && e.target.closest && e.target.closest("button, input, .panel, #dpad, #menuBtn")) return;
+    if (!state.won && boardScreen.classList.contains("hidden") && pauseScreen.classList.contains("hidden")) beginGame();
   });
   startPlayBtn.addEventListener("click", function (e) { e.stopPropagation(); beginGame(); });
-  openBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); openLeaderboard(); });
-  winBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); openLeaderboard(); });
+  openBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); boardReturnToPause = false; openLeaderboard(); });
+  winBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); boardReturnToPause = false; openLeaderboard(); });
   boardCloseBtn.addEventListener("click", function (e) { e.stopPropagation(); closeLeaderboard(); });
   againBtn.addEventListener("click", function (e) { e.stopPropagation(); restart(); });
+
+  menuBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    if (!pauseScreen.classList.contains("hidden")) closePauseMenu();
+    else openPauseMenu();
+  });
+  resumeBtn.addEventListener("click", function (e) { e.stopPropagation(); closePauseMenu(); });
+  pauseBoardBtn.addEventListener("click", function (e) { e.stopPropagation(); boardReturnToPause = true; pauseScreen.classList.add("hidden"); openLeaderboard(); });
+  pauseRestartBtn.addEventListener("click", function (e) { e.stopPropagation(); restart(); });
 
   saveScoreBtn.addEventListener("click", async function (e) {
     e.stopPropagation();
@@ -1565,7 +1647,7 @@
     dt = Math.min(dt, 0.05);
     totalT += dt;
 
-    if (state.started && !state.won) {
+    if (state.started && !state.won && !state.paused) {
       state.elapsed += dt;
       updateTimerUI();
     }
@@ -1588,7 +1670,7 @@
   // manual simulation tick (also handy for testing in the console)
   function tick(dt) {
     totalT += dt;
-    if (state.started && !state.won) {
+    if (state.started && !state.won && !state.paused) {
       state.elapsed += dt;
       updateTimerUI();
     }
